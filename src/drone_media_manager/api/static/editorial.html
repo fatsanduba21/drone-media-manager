@@ -49,11 +49,32 @@ h2{font:normal 25px/1.2 Georgia,serif;margin:0}.hint{color:var(--muted);font-siz
 #scores-panel{margin-bottom:28px}#scores-panel>summary{font:25px Georgia,serif}#scores-panel .toolbar{margin-top:18px}.score-weights{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.score-weights input{width:105px}.score-table-wrap{overflow-x:auto}.score-table{border-collapse:collapse;width:100%;font-size:13px}.score-table th,.score-table td{padding:12px 9px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}.score-table th{color:var(--muted);font-size:11px}.score-table caption{text-align:left;color:var(--warm);padding:8px}.score-table .rank-score{font:24px Georgia,serif;color:var(--accent)}.score-table a{color:var(--accent)}.score-table small{display:block;color:var(--muted)}.score-table pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:400px}.score-table button{font-size:12px;padding:5px 8px;min-height:34px}#score-status{color:var(--warm)}
 #selects-panel{margin-bottom:28px}#selects-panel>summary{font:25px Georgia,serif}.select-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}.select-row{border:1px solid var(--line);padding:14px;min-width:0}.select-row strong,.select-row small{display:block;overflow-wrap:anywhere}.select-row small{color:var(--muted);margin:5px 0}.select-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.select-actions button{font-size:12px;min-height:36px}.select-range{display:flex;gap:8px;margin-top:10px}.select-range .field{min-width:0;flex:1}.select-range input{width:100%}#selects-status,#selects-export-status{color:var(--warm);overflow-wrap:anywhere}
 @media(max-width:950px){.workspace{grid-template-columns:1fr}.side{position:static;grid-template-columns:repeat(auto-fit,minmax(270px,1fr))}}
+#importar{margin:0 0 32px;border-left:3px solid var(--accent)}
+#importar>summary{font:24px Georgia,serif}
+#importar .toolbar{margin:14px 0}
+#importar select{max-width:100%}
+#importar progress{accent-color:var(--accent);width:100%}
+#importar pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+#workflow-status{color:var(--accent);white-space:pre-line;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <header><div class="mark"><span aria-hidden="true"></span><div class="brand">Drone<br>Media Manager</div></div><div class="phase">Editorial / Fase 3F</div></header>
 <main>
+<details class="panel" id="importar">
+<summary>Preparar viagem do OMV</summary>
+<p>Escolha a pasta que recebeu o MANIFESTO.json do Windows. Confira os arquivos antes de importar.</p>
+<div class="toolbar">
+<div class="field"><label for="manifest">Viagem no OMV</label><select id="manifest"></select></div>
+<button class="action" id="scan">Atualizar lista</button>
+<button class="action" data-step="preview">Simular importação</button>
+<button class="action primary" data-step="import">Importar no catálogo</button>
+<button class="action" data-step="generate">Gerar miniaturas e proxies</button>
+</div>
+<progress hidden id="workflow-progress"></progress>
+<div role="status" id="workflow-status"></div>
+<details hidden id="workflow-report"><summary>Relatório completo</summary><pre></pre></details>
+</details>
 <h1>Organize a viagem<br>por contexto.</h1>
 <p class="lead">Revise tomadas em sequência. Escolha um nome sugerido ou escreva o seu; a confirmação final fica sob seu controle.</p>
 <div class="toolbar">
@@ -500,12 +521,64 @@ $('export-selects').onclick=()=>action(async()=>{
     $('selects-export-status').textContent='Exportado: '+job.folder+' · '+job.count+' selects. Abra esta pasta no servidor.';
   }finally{selectBusy=false;renderSelects();}
 });
-action(async()=>{
-  scoreProfiles=await api('/api/editorial/score-profiles');renderWeights();
+async function loadTrips(preferred){
   const trips=await api('/api/editorial/trips');
   const select=$('trip');select.replaceChildren();
   for(const trip of trips){const option=document.createElement('option');option.value=trip.id;option.textContent=trip.name;select.append(option)}
-  if(trips.length)await loadState();else notice('Importe uma viagem no catálogo para começar.');
+  if(trips.some(t=>t.id===preferred))select.value=preferred;
+  if(trips.length)await loadState();else{$('importar').open=true;notice('Importe uma viagem no catálogo para começar.');}
+}
+const workflow='/api/editorial/workflow';
+const messages={preview:'Simulação',import:'Importação',generate:'Miniaturas e proxies'};
+const workflowStatus=$('workflow-status'),manifest=$('manifest'),meter=$('workflow-progress');
+async function prepare(step){
+  const trip=manifest.value;
+  if(step&&(!trip||(step!=='preview'&&!confirm(messages[step]+' · '+trip+'?'))))return;
+  const buttons=document.querySelectorAll('#importar button,#manifest');
+  buttons.forEach(el=>el.disabled=true);
+  $('workflow-report').hidden=true;
+  workflowStatus.textContent='Consultando o servidor…';
+  try{
+    if(!step){
+      const names=await api(workflow+'/manifests');
+      manifest.replaceChildren(...names.map(name=>new Option(name,name)));
+      if(names.includes(trip))manifest.value=trip;
+      workflowStatus.textContent=names.length?'Selecione uma viagem para começar.':'Nenhum manifesto encontrado. Confira a montagem do OMV.';
+    }
+    let job=await api(workflow,step?{method:'POST',body:JSON.stringify({trip,action:step})}:{});
+    if(job.status==='idle'||(!step&&job.status!=='running'))return;
+    const context=job.context,title=messages[context.action]+' · '+context.trip;
+    manifest.value=context.trip;
+    while(job.status==='running'){
+      meter.hidden=false;
+      if(job.total){meter.max=job.total;meter.value=job.done}else meter.removeAttribute('value');
+      workflowStatus.textContent=[title,job.label,job.note,job.total?Math.round(100*job.done/job.total)+'%':''].filter(Boolean).join(' · ');
+      await new Promise(resolve=>setTimeout(resolve,900));
+      job=await api(workflow);
+    }
+    const r=job.result;
+    $('workflow-report').hidden=false;
+    $('workflow-report').querySelector('pre').textContent=JSON.stringify(r,null,2);
+    const counts=context.action==='generate'
+      ? r.generated==null?'':r.generated+' gerados · '+r.reused+' reutilizados · '+r.failed+' falhas'
+      : r.assets_found==null?'':r.assets_found+' mídias · '+r.created_assets+' novas · '+r.already_imported+' já importadas · '+r.missing_files+' arquivos ausentes · '+r.conflicts+' conflitos';
+    const next={preview:'Confira o relatório e importe a viagem.',import:'Agora gere as miniaturas e os proxies.',generate:'Use Sugerir fronteiras abaixo. Depois revise movimentos, pessoas e assunto.'};
+    workflowStatus.textContent=[title,counts,job.status==='error'?'Revise as pendências no relatório.':next[context.action],...((r.errors||[]).slice(0,3))].filter(Boolean).join('\n');
+    if(context.action==='import'&&r.trip_id)await loadTrips(r.trip_id);
+    if(context.action==='generate'&&state?.trip.slug===context.trip)await loadState();
+  }catch(error){workflowStatus.textContent=error.message;}
+  finally{
+    meter.hidden=true;
+    buttons.forEach(el=>el.disabled=!!el.dataset.step&&!manifest.value);
+  }
+}
+$('scan').onclick=()=>prepare();
+for(const button of document.querySelectorAll('[data-step]'))button.onclick=()=>prepare(button.dataset.step);
+$('importar').ontoggle=()=>{if($('importar').open&&!manifest.options.length)prepare()};
+if(location.hash==='#importar')$('importar').open=true;
+action(async()=>{
+  scoreProfiles=await api('/api/editorial/score-profiles');renderWeights();
+  await loadTrips();
 });
 </script>
 </body>

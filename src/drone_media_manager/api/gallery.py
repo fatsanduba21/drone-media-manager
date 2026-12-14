@@ -215,7 +215,7 @@ def _page(title: str, content: str, csrf_token: str) -> HTMLResponse:
         '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>{escape(title)} · Atlas de voo</title><style>{_STYLE}</style></head>"
         '<body><div class="shell"><header><a class="brand" href="/gallery">'
-        'ATLAS <span>DE VOO</span></a><span class="edition">Catálogo editorial / 01</span>'
+        'ATLAS <span>DE VOO</span></a><a href="/editorial/#importar">Importar e editar</a>'
         + logout_form
         + f"</header><main>{content}</main></div></body></html>",
         headers={"Cache-Control": "private, no-store"},

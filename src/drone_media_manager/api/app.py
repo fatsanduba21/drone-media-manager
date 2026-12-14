@@ -24,6 +24,7 @@ from drone_media_manager.api.routes.selection import selection_router
 from drone_media_manager.api.routes.selects import selects_router
 from drone_media_manager.api.routes.sources import source_router
 from drone_media_manager.api.routes.workers import worker_router
+from drone_media_manager.api.workflow import workflow_router
 from drone_media_manager.config import ServerSettings
 from drone_media_manager.jobs.recovery import recover_on_startup
 from drone_media_manager.logging import configure_logging
@@ -147,6 +148,7 @@ def create_app(settings: ServerSettings, sessions: sessionmaker[Session]) -> Fas
     app.include_router(selection_router(sessions))
     app.include_router(gallery_router(settings, sessions))
     app.include_router(editorial_router(settings, sessions))
+    app.include_router(workflow_router(settings, sessions))
     app.include_router(movement_router(settings, sessions))
     app.include_router(scoring_router(settings, sessions))
     app.include_router(selects_router(settings, sessions))
