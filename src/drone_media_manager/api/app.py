@@ -26,6 +26,7 @@ from drone_media_manager.api.routes.selects import selects_router
 from drone_media_manager.api.routes.sources import source_router
 from drone_media_manager.api.routes.workers import worker_router
 from drone_media_manager.api.workflow import workflow_router
+from drone_media_manager.auth.tailscale import DeviceAccess
 from drone_media_manager.config import ServerSettings
 from drone_media_manager.jobs.recovery import recover_on_startup
 from drone_media_manager.logging import configure_logging
@@ -140,7 +141,9 @@ def create_app(settings: ServerSettings, sessions: sessionmaker[Session]) -> Fas
             content={"error": {"code": "validation_error", "details": errors}},
         )
 
-    app.include_router(auth_router(sessions))
+    access = DeviceAccess() if settings.tailscale_auto_login else None
+    if not access:
+        app.include_router(auth_router(sessions))
     app.include_router(worker_router(settings, sessions))
     app.include_router(job_router(sessions))
     app.include_router(source_router(sessions))
@@ -158,7 +161,9 @@ def create_app(settings: ServerSettings, sessions: sessionmaker[Session]) -> Fas
 
     @app.middleware("http")
     async def protect_browser_routes(request: Request, call_next: Any) -> Response:
-        return await browser_gate(request, call_next, sessions)
+        return await browser_gate(
+            request, call_next, sessions, access, settings.tailscale_profile
+        )
 
     app.add_middleware(BoundedBodyMiddleware)
     return app

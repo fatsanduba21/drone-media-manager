@@ -170,6 +170,29 @@ Files from a `PLANNED` asset are `UNVERIFIED`; missing files
 are `MISSING`; hash mismatches under `--verify-hash` are `HASH_MISMATCH`. A known mismatch stays unavailable until a successful
 new `--verify-hash` run. None are counted as `AVAILABLE`.
 
+## Acesso direto pelo Tailscale
+
+Para uso pessoal, configure `DMM_TAILSCALE_AUTO_LOGIN=true` no `.env`
+do Mac e reinicie o LaunchAgent. A galeria e o editorial abrem diretamente
+na URL HTTPS do Tailscale. Use a porta do serviço, sem proxy intermediário.
+O Mac precisa ter a CLI do Tailscale disponível. Para conferir antes de
+ativar, rode na pasta do projeto:
+
+```bash
+uv run python -c 'from drone_media_manager.auth.tailscale import read_devices; read_devices()'
+```
+
+O painel usa o único perfil existente no catálogo. Se houver mais de um,
+defina também `DMM_TAILSCALE_PROFILE` com o nome do perfil desejado.
+Quem usa um dispositivo da mesma conta Tailscale do Mac e consegue chegar
+ao serviço tem acesso às mídias, aos downloads e à edição desse perfil.
+Dispositivos com tags, contas diferentes e conexões pela LAN ficam de fora.
+A lista de dispositivos é consultada localmente e mantida por até 15 segundos.
+
+Para voltar à tela de senha, remova a variável de entrada automática ou
+defina seu valor como `false` e reinicie o serviço. O perfil e as seleções
+são preservados nos dois modos. A autenticação do OMV é independente.
+
 ## OMV no editorial do Mac
 
 Para o serviço tentar montar o compartilhamento ao iniciar na sessão do

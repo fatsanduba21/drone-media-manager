@@ -17,8 +17,10 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from drone_media_manager.auth.passwords import hash_password, verify_password
+from drone_media_manager.auth.tailscale import DeviceAccess
 from drone_media_manager.db.models.auth import User, UserSession
 from drone_media_manager.time import utc_now
 
@@ -26,13 +28,14 @@ SESSION_COOKIE = "__Host-dmm_session"
 LOGIN_CSRF_COOKIE = "__Host-dmm_login_csrf"
 SESSION_SECONDS = 12 * 60 * 60
 _DUMMY_HASH = hash_password("unused-dummy-password")
+_DEVICE_KEY = secrets.token_bytes(32)
 
 
 @dataclass(frozen=True)
 class BrowserIdentity:
     user_id: str
     csrf_token: str
-    token_digest: str
+    token_digest: str | None
 
 
 def _utc(value: datetime) -> datetime:
@@ -247,10 +250,28 @@ def auth_router(session_factory: Callable[[], Session]) -> APIRouter:
     return router
 
 
+def device_identity(
+    session_factory: Callable[[], Session], profile: str | None, peer: str
+) -> BrowserIdentity | None:
+    query = select(User.id)
+    if profile:
+        query = query.where(User.username == profile.strip().casefold())
+    with session_factory() as session:
+        ids = session.scalars(query.limit(2)).all()
+    if len(ids) != 1:
+        return None
+    csrf = hmac.new(
+        _DEVICE_KEY, f"{ids[0]}:{peer}".encode(), hashlib.sha256
+    ).hexdigest()
+    return BrowserIdentity(ids[0], csrf, None)
+
+
 async def browser_gate(
     request: Request,
     call_next: Callable[[Request], Awaitable[Response]],
     session_factory: Callable[[], Session],
+    access: DeviceAccess | None = None,
+    profile: str | None = None,
 ) -> Response:
     """Protect gallery, catalog and editorial paths before route handling."""
     path = request.url.path
@@ -258,12 +279,48 @@ async def browser_gate(
         ("/gallery/", "/editorial/")
     )
     protected_api = path.startswith(("/api/catalog/", "/api/editorial/"))
+    if access and path == "/login" and request.method == "GET":
+        return RedirectResponse("/gallery", status_code=303)
     if browser_page or protected_api:
         if request.url.scheme != "https":
             return JSONResponse(
                 status_code=426, content={"error": {"code": "https_required"}}
             )
-        identity = browser_identity(request, session_factory)
+        if access:
+            peer = request.client.host if request.client else ""
+            server = request.scope.get("server")
+            try:
+                allowed = server is not None and await run_in_threadpool(
+                    access.allows, peer, server[0]
+                )
+            except RuntimeError:
+                return JSONResponse(
+                    status_code=503,
+                    content={"error": {"code": "Confira o Tailscale no Mac."}},
+                )
+            if not allowed:
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "error": {
+                            "code": "Use o endereço HTTPS do Mac pelo Tailscale da mesma conta."
+                        }
+                    },
+                )
+            identity = await run_in_threadpool(
+                device_identity, session_factory, profile, peer
+            )
+            if identity is None:
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "error": {
+                            "code": "Defina DMM_TAILSCALE_PROFILE com o usuário existente da galeria."
+                        }
+                    },
+                )
+        else:
+            identity = browser_identity(request, session_factory)
         if identity is None:
             if browser_page:
                 return RedirectResponse("/login", status_code=303)

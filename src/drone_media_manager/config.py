@@ -30,6 +30,8 @@ class ServerSettings(_BaseSettings):
     database_path: Path
     omv_root: Path
     omv_smb_host: str | None = None
+    tailscale_auto_login: bool = False
+    tailscale_profile: str | None = None
     derivatives_root: Path | None = None
     selects_root: Path | None = None
     bind_host: str = "127.0.0.1"

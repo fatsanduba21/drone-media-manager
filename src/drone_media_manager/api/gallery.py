@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from drone_media_manager.api.auth import require_browser_identity
+from drone_media_manager.api.auth import BrowserIdentity, require_browser_identity
 from drone_media_manager.api.routes.catalog import (
     _asset,
     _asset_payload,
@@ -224,10 +224,10 @@ checkOmv();
 </script>"""
 
 
-def _page(title: str, content: str, csrf_token: str) -> HTMLResponse:
+def _page(title: str, content: str, identity: BrowserIdentity) -> HTMLResponse:
     logout_form = (
         '<form class="logout-form" method="post" action="/logout">'
-        f'<input type="hidden" name="csrf_token" value="{escape(csrf_token, quote=True)}">'
+        f'<input type="hidden" name="csrf_token" value="{escape(identity.csrf_token, quote=True)}">'
         '<button type="submit">Sair</button></form>'
     )
     return HTMLResponse(
@@ -237,7 +237,7 @@ def _page(title: str, content: str, csrf_token: str) -> HTMLResponse:
         '<body><div class="shell"><header><a class="brand" href="/gallery">'
         'ATLAS <span>DE VOO</span></a>'
         + _OMV_LINK
-        + logout_form
+        + (logout_form if identity.token_digest else "")
         + f"</header><main>{content}</main></div></body></html>",
         headers={"Cache-Control": "private, no-store"},
     )
@@ -421,7 +421,7 @@ def gallery_router(
                 else '<div class="empty">Nenhuma viagem no catálogo.</div>'
             )
         )
-        return _page("Viagens", content, identity.csrf_token)
+        return _page("Viagens", content, identity)
 
     @router.get("/gallery/{slug}", response_model=None)
     def assets_page(
@@ -538,7 +538,7 @@ def gallery_router(
             + "</div>"
             + _GALLERY_SCRIPT
         )
-        return _page(trip.name, content, identity.csrf_token)
+        return _page(trip.name, content, identity)
 
     @router.get("/gallery/{slug}/assets/{asset_id}", response_model=None)
     def asset_page(slug: str, asset_id: str, request: Request) -> HTMLResponse:
@@ -600,6 +600,6 @@ def gallery_router(
             + "</aside></div>"
             + _GALLERY_SCRIPT
         )
-        return _page(str(payload["poi"] or "Detalhe"), content, identity.csrf_token)
+        return _page(str(payload["poi"] or "Detalhe"), content, identity)
 
     return router

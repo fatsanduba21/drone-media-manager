@@ -102,6 +102,7 @@ def run(
         app,
         host=settings.bind_host,
         port=settings.port,
+        proxy_headers=not settings.tailscale_auto_login,
         ssl_certfile=str(settings.tls_certfile) if settings.tls_certfile else None,
         ssl_keyfile=str(settings.tls_keyfile) if settings.tls_keyfile else None,
     )
