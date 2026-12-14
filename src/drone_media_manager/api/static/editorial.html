@@ -56,11 +56,24 @@ h2{font:normal 25px/1.2 Georgia,serif;margin:0}.hint{color:var(--muted);font-siz
 #importar progress{accent-color:var(--accent);width:100%}
 #importar pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
 #workflow-status{color:var(--accent);white-space:pre-line;overflow-wrap:anywhere}
+#storage{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:15px}
+#connection{font-weight:bold;color:var(--warm)}
+#connection::before{content:"●";margin-right:7px}
+#connection.online{color:var(--accent)}
+#connection.offline{color:#ff9d87}
+#pending{color:var(--ink);font-size:14px}
+#reconnect{margin-left:auto}
+#storage-note{color:var(--warm);margin-bottom:10px}
 </style>
 </head>
 <body>
 <header><div class="mark"><span aria-hidden="true"></span><div class="brand">Drone<br>Media Manager</div></div><div class="phase">Editorial / Fase 3F</div></header>
 <main>
+<div id="storage" role="status">
+<span id="connection">Verificando OMV…</span><span id="pending"></span>
+<button class="action" type="button" id="reconnect" hidden>Reconectar OMV</button>
+</div>
+<div id="storage-note"></div>
 <details class="panel" id="importar">
 <summary>Preparar viagem do OMV</summary>
 <p>Escolha a pasta que recebeu o MANIFESTO.json do Windows. Confira os arquivos antes de importar.</p>
@@ -531,19 +544,59 @@ async function loadTrips(preferred){
 const workflow='/api/editorial/workflow';
 const messages={preview:'Simulação',import:'Importação',generate:'Miniaturas e proxies'};
 const workflowStatus=$('workflow-status'),manifest=$('manifest'),meter=$('workflow-progress');
+let working=false,scanning=false,scanTimer;
+const states={new:'Nova',updated:'Atualizada',partial:'Importação parcial',imported:'Importada'};
+function syncButtons(){
+  manifest.disabled=working||!manifest.value;
+  $('scan').disabled=working||scanning;
+  for(const button of document.querySelectorAll('[data-step]'))button.disabled=working||!manifest.value;
+}
+async function scanStorage(reconnect=false){
+  if(scanning)return;
+  clearTimeout(scanTimer);
+  scanning=true;syncButtons();
+  const light=$('connection'),retry=$('reconnect');
+  retry.disabled=true;
+  let delay=60000;
+  try{
+    if(reconnect){
+      light.className='';light.textContent='Reconectando…';
+      await api(workflow+'/reconnect',{method:'POST'});
+    }
+    const data=await api(workflow+'/storage');
+    light.className=data.connected?'online':data.connecting?'':'offline';
+    light.textContent=data.connected?'OMV conectado':data.connecting?'Conectando ao OMV…':'OMV desconectado';
+    retry.hidden=data.connected||!data.configured;
+    retry.disabled=data.connecting;
+    $('storage-note').textContent=data.message;
+    if(data.connecting)delay=2000;
+    $('pending').textContent=!data.connected||data.message?'':data.pending
+      ?data.pending+(data.pending===1?' viagem pendente':' viagens pendentes')
+      :data.trips.length?'Catálogo em dia':'Nenhum manifesto encontrado';
+    const previous=manifest.value;
+    const rows=data.trips.sort((a,b)=>Number(a.state==='imported')-Number(b.state==='imported'));
+    manifest.replaceChildren(...rows.map(t=>new Option(t.slug+' · '+states[t.state],t.slug)));
+    if(rows.some(t=>t.slug===previous))manifest.value=previous;
+  }catch(e){
+    light.textContent='Conexão não verificada';light.className='offline';
+    $('pending').textContent='';$('storage-note').textContent=e.message;
+    retry.disabled=false;manifest.replaceChildren();
+  }finally{
+    scanning=false;syncButtons();
+    scanTimer=setTimeout(()=>scanStorage(),delay);
+  }
+}
+$('reconnect').onclick=()=>scanStorage(true);
 async function prepare(step){
   const trip=manifest.value;
   if(step&&(!trip||(step!=='preview'&&!confirm(messages[step]+' · '+trip+'?'))))return;
-  const buttons=document.querySelectorAll('#importar button,#manifest');
-  buttons.forEach(el=>el.disabled=true);
+  working=true;syncButtons();
   $('workflow-report').hidden=true;
   workflowStatus.textContent='Consultando o servidor…';
   try{
     if(!step){
-      const names=await api(workflow+'/manifests');
-      manifest.replaceChildren(...names.map(name=>new Option(name,name)));
-      if(names.includes(trip))manifest.value=trip;
-      workflowStatus.textContent=names.length?'Selecione uma viagem para começar.':'Nenhum manifesto encontrado. Confira a montagem do OMV.';
+      await scanStorage();
+      workflowStatus.textContent=manifest.value?'Selecione uma viagem para começar.':'';
     }
     let job=await api(workflow,step?{method:'POST',body:JSON.stringify({trip,action:step})}:{});
     if(job.status==='idle'||(!step&&job.status!=='running'))return;
@@ -564,17 +617,20 @@ async function prepare(step){
       : r.assets_found==null?'':r.assets_found+' mídias · '+r.created_assets+' novas · '+r.already_imported+' já importadas · '+r.missing_files+' arquivos ausentes · '+r.conflicts+' conflitos';
     const next={preview:'Confira o relatório e importe a viagem.',import:'Agora gere as miniaturas e os proxies.',generate:'Use Sugerir fronteiras abaixo. Depois revise movimentos, pessoas e assunto.'};
     workflowStatus.textContent=[title,counts,job.status==='error'?'Revise as pendências no relatório.':next[context.action],...((r.errors||[]).slice(0,3))].filter(Boolean).join('\n');
-    if(context.action==='import'&&r.trip_id)await loadTrips(r.trip_id);
+    if(context.action==='import'){
+      await scanStorage();
+      if(r.trip_id)await loadTrips(r.trip_id);
+    }
     if(context.action==='generate'&&state?.trip.slug===context.trip)await loadState();
   }catch(error){workflowStatus.textContent=error.message;}
   finally{
     meter.hidden=true;
-    buttons.forEach(el=>el.disabled=!!el.dataset.step&&!manifest.value);
+    working=false;syncButtons();
   }
 }
 $('scan').onclick=()=>prepare();
 for(const button of document.querySelectorAll('[data-step]'))button.onclick=()=>prepare(button.dataset.step);
-$('importar').ontoggle=()=>{if($('importar').open&&!manifest.options.length)prepare()};
+prepare();
 if(location.hash==='#importar')$('importar').open=true;
 action(async()=>{
   scoreProfiles=await api('/api/editorial/score-profiles');renderWeights();

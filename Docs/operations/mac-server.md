@@ -170,6 +170,33 @@ Files from a `PLANNED` asset are `UNVERIFIED`; missing files
 are `MISSING`; hash mismatches under `--verify-hash` are `HASH_MISMATCH`. A known mismatch stays unavailable until a successful
 new `--verify-hash` run. None are counted as `AVAILABLE`.
 
+## OMV no editorial do Mac
+
+Para o serviço tentar montar o compartilhamento ao iniciar na sessão do
+usuário, configure o arquivo local `.env`. Use o nome DNS do servidor que
+o Finder já conhece, sem protocolo, senha, nome de usuário ou caminho.
+
+```dotenv
+DMM_OMV_ROOT=/Volumes/VOL1_POOL_SSDs/drone-organizado
+DMM_OMV_SMB_HOST=nas.exemplo.local
+```
+
+O nome do compartilhamento vem do primeiro diretório depois de `/Volumes`.
+No exemplo, a conexão usa `smb://nas.exemplo.local/VOL1_POOL_SSDs`.
+Conecte uma vez pelo Finder com esse mesmo endereço e salve a senha nas
+Chaves do macOS. Reinicie o LaunchAgent após editar o arquivo. Deixe
+`DMM_OMV_SMB_HOST` vazio para desativar a montagem pelo painel.
+
+O indicador na galeria e no editorial é atualizado a cada minuto. Se o
+volume cair, abra **Importar e editar** e use **Reconectar OMV**. O Mac
+confere o volume e a leitura da pasta por até 30 segundos. Se o Finder
+pedir autorização, confirme na conta do Mac que executa o LaunchAgent.
+Se o volume já estiver montado, confira o caminho e as permissões.
+
+A lista prioriza manifestos novos, modificados desde a última importação
+ou cuja última importação foi parcial. A comparação usa o SHA-256 do
+manifesto. A simulação e a importação continuam manuais.
+
 ## Recovery after a power outage
 
 Use the existing installation and mounts. A reboot alone does not require another catalog import.

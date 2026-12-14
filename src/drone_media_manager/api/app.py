@@ -12,6 +12,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from drone_media_manager.api.auth import auth_router, browser_gate
 from drone_media_manager.api.gallery import gallery_router
+from drone_media_manager.api.omv import OmvConnection
 from drone_media_manager.api.routes.catalog import catalog_router
 from drone_media_manager.api.routes.downloads import downloads_router
 from drone_media_manager.api.routes.editorial import editorial_router
@@ -102,6 +103,7 @@ async def _empty_receive() -> Message:
 def create_app(settings: ServerSettings, sessions: sessionmaker[Session]) -> FastAPI:
     app = FastAPI()
     configure_logging()
+    omv = OmvConnection(settings.omv_root.expanduser(), settings.omv_smb_host)
 
     @app.on_event("startup")
     async def recover_expired_jobs() -> None:
@@ -109,6 +111,7 @@ def create_app(settings: ServerSettings, sessions: sessionmaker[Session]) -> Fas
         interrupt_jobs(sessions)
         interrupt_score_jobs(sessions)
         interrupt_select_jobs(sessions)
+        omv.reconnect()
 
     @app.exception_handler(HTTPException)
     async def stable_http_error(_: Request, error: HTTPException) -> JSONResponse:
@@ -148,7 +151,7 @@ def create_app(settings: ServerSettings, sessions: sessionmaker[Session]) -> Fas
     app.include_router(selection_router(sessions))
     app.include_router(gallery_router(settings, sessions))
     app.include_router(editorial_router(settings, sessions))
-    app.include_router(workflow_router(settings, sessions))
+    app.include_router(workflow_router(settings, sessions, omv))
     app.include_router(movement_router(settings, sessions))
     app.include_router(scoring_router(settings, sessions))
     app.include_router(selects_router(settings, sessions))

@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from drone_media_manager.api.auth import require_browser_identity, require_csrf
+from drone_media_manager.api.omv import OmvConnection, pending_manifests
 from drone_media_manager.catalog.importer import (
     import_manifest,
     preview_manifest,
@@ -108,11 +109,44 @@ class CatalogAction(BaseModel, extra="forbid"):
 
 
 def workflow_router(
-    settings: ServerSettings, sessions: Callable[[], Session]
+    settings: ServerSettings, sessions: Callable[[], Session], omv: OmvConnection
 ) -> APIRouter:
     router = APIRouter(prefix="/api/editorial/workflow")
     operation = Operation()
-    root: Path = settings.omv_root.expanduser()
+    root: Path = omv.root
+
+    @router.post("/reconnect", status_code=202)
+    def reconnect(request: Request) -> Report:
+        require_csrf(request, request.headers.get("x-csrf-token"))
+        if not omv.url:
+            raise HTTPException(
+                409, detail={"code": "Configure DMM_OMV_SMB_HOST no Mac."}
+            )
+        omv.reconnect()
+        return {"connecting": omv.lock.locked()}
+
+    @router.get("/storage")
+    def storage(request: Request) -> Report:
+        require_browser_identity(request)
+        connected = omv.available()
+        trips = []
+        message = omv.message if not connected else ""
+        if connected:
+            try:
+                with sessions() as session:
+                    trips = pending_manifests(root, session)
+            except OSError:
+                message = "Falha ao ler os manifestos. Confira as permissões e atualize a lista."
+        elif not omv.url:
+            message = "Confira a montagem e configure DMM_OMV_SMB_HOST no Mac."
+        return {
+            "connected": connected,
+            "connecting": omv.lock.locked() and not connected,
+            "configured": bool(omv.url),
+            "message": message,
+            "trips": trips,
+            "pending": sum(row["state"] != "imported" for row in trips),
+        }
 
     @router.get("/manifests")
     def manifests(request: Request) -> list[str]:
@@ -140,6 +174,8 @@ def workflow_router(
         require_csrf(request, request.headers.get("x-csrf-token"))
 
         def run(progress: Progress) -> Report:
+            if not omv.available():
+                raise ValueError("OMV desconectado. Reconecte antes de continuar.")
             with sessions() as session:
                 if task.action == "generate":
                     if not session.scalar(

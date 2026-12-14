@@ -204,6 +204,26 @@ if (window.fetch) {
 </script>"""
 
 
+_OMV_LINK = """
+<a href="/editorial/#importar">Importar e editar
+<small id="omv-state" style="display:block" role="status">Verificando OMV…</small></a>
+<script>
+async function checkOmv(){
+  const label=document.getElementById('omv-state');
+  try{
+    const response=await fetch('/api/editorial/workflow/storage',{cache:'no-store'});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    label.style.color=data.connected?'#d5eb75':data.connecting?'#e6a75b':'#ff9d87';
+    label.textContent=data.connected?'● OMV conectado':data.connecting?'● Conectando…':'● OMV desconectado';
+    if(data.pending)label.textContent+=' · '+data.pending+(data.pending===1?' pendente':' pendentes');
+  }catch{label.textContent='OMV sem confirmação';}
+  setTimeout(checkOmv,60000);
+}
+checkOmv();
+</script>"""
+
+
 def _page(title: str, content: str, csrf_token: str) -> HTMLResponse:
     logout_form = (
         '<form class="logout-form" method="post" action="/logout">'
@@ -215,7 +235,8 @@ def _page(title: str, content: str, csrf_token: str) -> HTMLResponse:
         '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>{escape(title)} · Atlas de voo</title><style>{_STYLE}</style></head>"
         '<body><div class="shell"><header><a class="brand" href="/gallery">'
-        'ATLAS <span>DE VOO</span></a><a href="/editorial/#importar">Importar e editar</a>'
+        'ATLAS <span>DE VOO</span></a>'
+        + _OMV_LINK
         + logout_form
         + f"</header><main>{content}</main></div></body></html>",
         headers={"Cache-Control": "private, no-store"},
